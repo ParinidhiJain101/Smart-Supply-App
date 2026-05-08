@@ -1,0 +1,106 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 0. Default Deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 0.1 Global Helpers
+    function isSignedIn() { return request.auth != null; }
+
+    // Allow test connection document
+    match /test/connection {
+      allow read: if true;
+    }
+    function isValidId(id) { return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$'); }
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+    
+    // Safer role lookup
+    function getRole(uid) {
+      return get(/databases/$(database)/documents/users/$(uid)).data.role;
+    }
+    
+    function hasRole(uid, role) {
+      return isSignedIn() && exists(/databases/$(database)/documents/users/$(uid)) && getRole(uid) == role;
+    }
+    
+    function isAdmin() { 
+      return isSignedIn() && (
+        request.auth.token.email == "debjithazra3011@gmail.com" || 
+        hasRole(request.auth.uid, 'Admin')
+      ); 
+    }
+    
+    function isOperator() { 
+      return isAdmin() || hasRole(request.auth.uid, 'Operator');
+    }
+
+    // 1. Users Collection
+    match /users/{userId} {
+      allow get: if isSignedIn() && (request.auth.uid == userId || isAdmin());
+      // No blanket list: must filter by current user or be admin
+      allow list: if isAdmin(); 
+      
+      allow create: if isSignedIn() && request.auth.uid == userId && isValidUser(incoming());
+      allow update: if isAdmin() || (
+        isSignedIn() && request.auth.uid == userId && 
+        isValidUser(incoming()) && 
+        incoming().diff(existing()).affectedKeys().hasOnly(['username', 'updatedAt'])
+      );
+      
+      function isValidUser(data) {
+        return data.username is string && data.username.size() > 0 && data.username.size() <= 100 &&
+               data.role in ['Admin', 'Operator', 'Viewer'] &&
+               (data.createdAt is string || data.createdAt is timestamp) && 
+               data.email is string && data.email.size() <= 200;
+      }
+    }
+
+    // 2. Shipments Collection
+    match /shipments/{shipmentId} {
+      // 3. Path Variable Hardening
+      allow get: if isSignedIn() && isValidId(shipmentId);
+      // 8. Secure List Queries (Evaluation against resource.data if needed, here we allow all authenticated for visibility)
+      allow list: if isSignedIn();
+      
+      allow create: if isOperator() && isValidShipment(incoming());
+      
+      allow update: if isOperator() && (
+        // Action: Update Status
+        (incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt', 'currentLocation']) && isValidShipment(incoming())) ||
+        // Action: Update Risk
+        (incoming().diff(existing()).affectedKeys().hasOnly(['riskScore', 'updatedAt']) && isValidShipment(incoming())) ||
+        isAdmin()
+      );
+      
+      function isValidShipment(data) {
+        return data.origin is string && data.origin.size() <= 200 &&
+               data.destination is string && data.destination.size() <= 200 &&
+               data.status in ['In Transit', 'Delayed', 'Delivered', 'Disrupted'] &&
+               data.riskScore is number && data.riskScore >= 0 && data.riskScore <= 100 &&
+               (data.updatedAt is timestamp || data.updatedAt is string);
+      }
+    }
+
+    // 3. Disruptions Collection
+    match /disruptions/{disruptionId} {
+      allow get: if isSignedIn() && isValidId(disruptionId);
+      allow list: if isSignedIn();
+      
+      allow create: if isOperator() && isValidDisruption(incoming());
+      allow update: if isOperator() && isValidDisruption(incoming()) && (
+        incoming().diff(existing()).affectedKeys().hasOnly(['resolved', 'updatedAt']) ||
+        isAdmin()
+      );
+      
+      function isValidDisruption(data) {
+        return data.type is string && data.type.size() <= 100 &&
+               data.severity in ['Low', 'Medium', 'High'] &&
+               data.resolved is bool &&
+               (data.timestamp is timestamp || data.timestamp is string);
+      }
+    }
+  }
+}

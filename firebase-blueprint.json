@@ -1,0 +1,75 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "System user profiles with role-based access.",
+      "type": "object",
+      "properties": {
+        "username": { "type": "string" },
+        "role": { "enum": ["Admin", "Operator", "Viewer"], "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["username", "role", "createdAt"]
+    },
+    "Shipment": {
+      "title": "Shipment",
+      "description": "Core shipment tracking data.",
+      "type": "object",
+      "properties": {
+        "origin": { "type": "string" },
+        "destination": { "type": "string" },
+        "status": { "enum": ["In Transit", "Delayed", "Delivered", "Disrupted"], "type": "string" },
+        "eta": { "type": "string", "format": "date-time" },
+        "riskScore": { "type": "number" },
+        "currentLocation": {
+          "type": "object",
+          "properties": {
+            "lat": { "type": "number" },
+            "lng": { "type": "number" }
+          }
+        },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["origin", "destination", "status", "riskScore", "updatedAt"]
+    },
+    "Disruption": {
+      "title": "Disruption",
+      "description": "Log of supply chain disruptions.",
+      "type": "object",
+      "properties": {
+        "type": { "enum": ["Weather", "Traffic", "Port Congestion", "Political"], "type": "string" },
+        "location": { "type": "string" },
+        "severity": { "enum": ["Low", "Medium", "High"], "type": "string" },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "resolved": { "type": "boolean" },
+        "description": { "type": "string" }
+      },
+      "required": ["type", "location", "severity", "timestamp", "resolved"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "User",
+      "description": "User profiles"
+    },
+    "/shipments/{shipmentId}": {
+      "schema": "Shipment",
+      "description": "Shipment tracking records"
+    },
+    "/disruptions/{disruptionId}": {
+      "schema": "Disruption",
+      "description": "Supply chain disruptions"
+    },
+    "/shipments/{shipmentId}/route": {
+      "schema": {
+        "type": "object",
+        "properties": {
+          "pathData": { "type": "array", "items": { "type": "object", "properties": { "lat": { "type": "number" }, "lng": { "type": "number" } } } },
+          "cost": { "type": "number" },
+          "duration": { "type": "number" }
+        }
+      },
+      "description": "Detailed route data for a shipment"
+    }
+  }
+}
